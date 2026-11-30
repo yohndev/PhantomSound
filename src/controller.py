@@ -1,17 +1,39 @@
-from ctypes import cast, POINTER
-from comtypes import CLSCTX_ALL
-from pycaw.pycaw import AudioUtilities, IAudioEndpointVolume
-import numpy as np
+from pycaw.pycaw import AudioUtilities
 
-class PhantomController():
+
+class PhantomController:
     def __init__(self):
-        # Initialize audio control(Basically telling the computer we want to control the audio and where)
-        devices = AudioUtilities.GetSpeakers()
-        interface = devices.Activate(IAudioEndpointVolume._iid_, CLSCTX_ALL, None)
-        self.volume = cast(interface, POINTER(IAudioEndpointVolume))
+        device = AudioUtilities.GetSpeakers()
+        if device is None:
+            raise RuntimeError("No Audio device found")
+        self.volume = device.EndpointVolume
+        self.is_adjusting = False
+        self.start_y = None
+        self.start_volume = None
 
-    def set_volume(self, hand_y):
-        vol_scalar = np.interp(hand_y, [0.2, 0.8], [1.0, 0.0]) # handles the volume control to where is lower and where is higher
-        vol_scalar = max(0.0, min(1.0, vol_scalar))#Ensures that its always between 0 and 1
-        self.volume.SetMasterVolumeLevelScalar(vol_scalar, None)
+    def get_volume(self):
+        return self.volume.GetMasterVolumeLevelScalar()
 
+    def set_volume(self, level):
+        level = max(0.0, min(1.0, level))
+        self.volume.SetMasterVolumeLevelScalar(level, None)
+
+    def start_adjustment(self, hand_y):
+        if self.is_adjusting:
+            return
+        self.start_volume = self.get_volume()
+        self.start_y = hand_y
+        self.is_adjusting = True
+
+    def stop_adjustment(self):
+        self.is_adjusting = False
+        self.start_y = None
+        self.start_volume = None
+
+    def update_adjustments(self, hand_y):
+        if not self.is_adjusting:
+            return
+        movement = self.start_y - hand_y
+        sensitivity = 1.5
+        target_volume = self.start_volume + movement * sensitivity
+        self.set_volume(target_volume)
